@@ -7,7 +7,7 @@ A modern, production-ready NestJS 12 starter template built with **native ESM**,
 - **Framework**: NestJS 12 (`@nestjs/core`, `@nestjs/common`) with native ESM (`"type": "module"`, TypeScript 6 `nodenext`)
 - **HTTP Adapter**: `@nestjs/platform-fastify` + Fastify 5 + `@fastify/static` (Swagger UI assets; zero Express dependencies)
 - **Database**: PostgreSQL 17 + `@nestjs/drizzle` + Drizzle ORM + `drizzle-kit` + `pg`
-- **Validation & Serialization**: Native NestJS 12 `StandardSchemaValidationPipe` & `StandardSchemaSerializerInterceptor` powered by Zod v4
+- **Validation**: Native NestJS 12 `StandardSchemaValidationPipe` powered by Zod v4 (responses stay strictly projected via Drizzle columns)
 - **OpenAPI / Swagger**: `@nestjs/swagger` (natively converting Zod v4 Standard JSON Schemas)
 - **Authentication**: `@nestjs/authentication` (OWASP scrypt `PasswordHasher`, HS256 JWT access tokens, rotating refresh tokens stored in PostgreSQL with reuse/family revocation, `lastLoginAt` tracking)
 - **Authorization**: `@nestjs/authorization` (`@Policy()`, `@Can()`, record-level `AuthorizationService`)

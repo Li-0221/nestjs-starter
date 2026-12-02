@@ -1,14 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Post,
-  SerializeOptions,
-  StandardSchemaSerializerInterceptor,
-  UseInterceptors,
-} from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { CurrentUser, Public } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
@@ -38,7 +28,6 @@ import {
 import { AuthService } from './auth.service.js';
 
 @ApiTags('Auth')
-@UseInterceptors(StandardSchemaSerializerInterceptor)
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -48,7 +37,6 @@ export class AuthController {
   @SkipThrottle({ account: true })
   @Throttle({ default: { limit: 10, ttl: hours(1) } })
   @Post('register')
-  @SerializeOptions({ schema: authResponseSchema })
   @ApiOperation({ summary: 'Register a new user account' })
   @ApiCreatedResponse({ standardSchema: authResponseSchema })
   register(@Body({ schema: registerSchema }) dto: RegisterDto) {
@@ -63,7 +51,6 @@ export class AuthController {
     account: { limit: 5, ttl: minutes(15) },
   })
   @Post('login')
-  @SerializeOptions({ schema: authResponseSchema })
   @ApiOperation({ summary: 'Sign in with email and password' })
   @ApiOkResponse({ standardSchema: authResponseSchema })
   login(@Body({ schema: loginSchema }) dto: LoginDto) {
@@ -74,7 +61,6 @@ export class AuthController {
   @ApiSecurity({})
   @HttpCode(HttpStatus.OK)
   @Post('refresh')
-  @SerializeOptions({ schema: tokenPairResponseSchema })
   @ApiOperation({ summary: 'Rotate refresh token and issue a new token pair' })
   @ApiOkResponse({ standardSchema: tokenPairResponseSchema })
   refresh(@Body({ schema: refreshTokenSchema }) dto: RefreshTokenDto) {
@@ -94,7 +80,6 @@ export class AuthController {
   @Get('me')
   @Can.Anyone()
   @ApiBearerAuth()
-  @SerializeOptions({ schema: userResponseSchema })
   @ApiOperation({ summary: 'Get the currently authenticated user profile' })
   @ApiOkResponse({ standardSchema: userResponseSchema })
   me(@CurrentUser() user: User) {

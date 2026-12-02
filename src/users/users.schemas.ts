@@ -2,15 +2,9 @@ import { z } from 'zod';
 
 export const userRoleSchema = z.enum(['admin', 'user']);
 
-export const isoDateSchema = z.preprocess(
-  (value) => (value instanceof Date ? value.toISOString() : value),
-  z.iso.datetime(),
-);
+export const isoDateSchema = z.iso.datetime();
 
-export const nullableIsoDateSchema = z.preprocess(
-  (value) => (value instanceof Date ? value.toISOString() : value),
-  z.iso.datetime().nullable(),
-);
+export const nullableIsoDateSchema = z.iso.datetime().nullable();
 
 const emailField = z.email().trim().max(255);
 const nameField = z.string().trim().min(1).max(100);

@@ -9,9 +9,6 @@ import {
   Patch,
   Post,
   Query,
-  SerializeOptions,
-  StandardSchemaSerializerInterceptor,
-  UseInterceptors,
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
@@ -40,14 +37,12 @@ import { UsersService } from './users.service.js';
 
 @ApiTags('Users')
 @ApiBearerAuth()
-@UseInterceptors(StandardSchemaSerializerInterceptor)
 @Controller('users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get()
   @Can(UserPolicy, 'list')
-  @SerializeOptions({ schema: paginatedUsersResponseSchema })
   @ApiOperation({ summary: 'List users (admin only)' })
   @ApiOkResponse({ standardSchema: paginatedUsersResponseSchema })
   findAll(@Query({ schema: listUsersQuerySchema }) query: ListUsersQuery) {
@@ -56,7 +51,6 @@ export class UsersController {
 
   @Get(':id')
   @Can.Anyone()
-  @SerializeOptions({ schema: userResponseSchema })
   @ApiOperation({ summary: 'Get user by ID (admin or self)' })
   @ApiOkResponse({ standardSchema: userResponseSchema })
   findOne(@CurrentUser() actor: User, @Param('id', { schema: userIdParamSchema }) id: string) {
@@ -65,7 +59,6 @@ export class UsersController {
 
   @Post()
   @Can(UserPolicy, 'create')
-  @SerializeOptions({ schema: userResponseSchema })
   @ApiOperation({ summary: 'Create a user (admin only)' })
   @ApiCreatedResponse({ standardSchema: userResponseSchema })
   create(@Body({ schema: createUserSchema }) dto: CreateUserDto) {
@@ -74,7 +67,6 @@ export class UsersController {
 
   @Patch(':id')
   @Can.Anyone()
-  @SerializeOptions({ schema: userResponseSchema })
   @ApiOperation({ summary: 'Update a user (admin or self)' })
   @ApiOkResponse({ standardSchema: userResponseSchema })
   update(
