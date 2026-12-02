@@ -8,7 +8,6 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, eq, inArray, isNull, lte, type SQL } from 'drizzle-orm';
 import { type Database, refreshTokens } from '../database/schema.js';
 
-/** PostgreSQL-backed refresh token store supporting atomic rotation and reuse detection. */
 @Injectable()
 export class DrizzleRefreshTokenStore implements RefreshTokenStore {
   constructor(
@@ -34,7 +33,7 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
   async saveRefreshToken(record: RefreshTokenRecord): Promise<void> {
     await this.db.insert(refreshTokens).values(record);
 
-    // Prune only expired families for the same user to avoid global table lock contention.
+    // 仅按 id 顺序锁定并清理当前用户的过期令牌族，避免全表锁争用与并发死锁
     const expired = this.db
       .select({ id: refreshTokens.id })
       .from(refreshTokens)

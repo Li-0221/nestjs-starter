@@ -6,12 +6,11 @@ import { Throttle, minutes } from '@nestjs/throttler';
 
 export const ACCOUNT_THROTTLE_KEY = 'throttle_account';
 
-/** Marks a route or controller as public for auth guards and OpenAPI docs. */
 export const PublicRoute = () => applyDecorators(Public(), ApiSecurity({}));
 
-/** Allows any authenticated user to access a route (pair with service-level record checks). */
+/** 允许任意已登录用户访问（记录级权限请在 Service 中校验） */
 export const Authenticated = () => Can.Anyone();
 
-/** Enables the per-account (`email + ip`) rate limiter on a route. */
+/** 启用按账号（email + IP）维度的限流 */
 export const ThrottleByAccount = (limit = 5, ttl = minutes(15)) =>
   applyDecorators(SetMetadata(ACCOUNT_THROTTLE_KEY, true), Throttle({ account: { limit, ttl } }));

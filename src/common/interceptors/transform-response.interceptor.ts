@@ -13,7 +13,6 @@ import { map, type Observable } from 'rxjs';
 
 export const RAW_RESPONSE_KEY = 'raw_response';
 
-/** Skips global response envelope wrapping on a controller or route handler. */
 export const RawResponse = () => SetMetadata(RAW_RESPONSE_KEY, true);
 
 export interface ApiEnvelope<T> {
@@ -23,7 +22,6 @@ export interface ApiEnvelope<T> {
   data: T;
 }
 
-/** Wraps HTTP JSON responses into `{ code, success: true, message: 'OK', data }`. */
 @Injectable()
 export class TransformResponseInterceptor<T> implements NestInterceptor<T, ApiEnvelope<T> | T> {
   constructor(private readonly reflector: Reflector) {}

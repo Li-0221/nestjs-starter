@@ -198,7 +198,6 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       },
     });
 
-    // Rotate refresh token once
     const refreshed = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/refresh',
@@ -208,7 +207,7 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
     const nextPair = refreshed.json<Envelope<{ refreshToken: string; accessToken: string }>>().data;
     expect(nextPair.refreshToken).not.toBe(loginPayload.refreshToken);
 
-    // Reusing the spent refresh token revokes the whole token family
+    // 重复使用已轮换的旧刷新令牌会吊销整个令牌族
     const reused = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/refresh',
@@ -223,7 +222,6 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
     });
     expect(successorAfterReuse.statusCode).toBe(401);
 
-    // Logout revokes the token cleanly
     const logoutRes = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/logout',
@@ -378,7 +376,7 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
     const charlie = createdByAdmin.json<Envelope<{ id: string; email: string }>>().data;
     expect(charlie.email).toBe('charlie@example.com');
 
-    // Admin password reset via PATCH /users/:id revokes target refresh tokens
+    // 管理员通过 PATCH /users/:id 重置密码后应吊销目标用户的刷新令牌
     const aliceLogin = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',

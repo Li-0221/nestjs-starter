@@ -5,7 +5,6 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { normalizeIp } from '@nestjs/throttler';
 import type { Env } from './config/env.schema.js';
 
-/** Applies security headers, graceful shutdown, request logging, CORS, and OpenAPI docs. */
 export function configureApp(app: NestFastifyApplication): ConfigService<Env, true> {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   const production = config.get('NODE_ENV', { infer: true }) === 'production';
@@ -46,9 +45,7 @@ export function configureApp(app: NestFastifyApplication): ConfigService<Env, tr
   if (!production) {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('NestJS Starter API')
-      .setDescription(
-        'Modern NestJS 12 + Fastify 5 + PostgreSQL + Drizzle ORM + Zod starter template',
-      )
+      .setDescription('面向中小型项目的 NestJS 12 + Fastify 5 + PostgreSQL + Drizzle 起步模板')
       .setVersion('1.0.0')
       .addBearerAuth()
       .addSecurityRequirements('bearer')

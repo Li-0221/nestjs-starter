@@ -34,10 +34,7 @@ export interface UpdateUserRecordInput {
   isActive?: boolean;
 }
 
-/**
- * Data access layer for users. Password hashes never leave this repository
- * except via `findCredentials()` for authentication checks.
- */
+/** 仅 findCredentials() 会返回 passwordHash，其余查询均通过列投影隔离密码字段。 */
 @Injectable()
 export class UsersRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}

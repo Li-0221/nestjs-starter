@@ -28,10 +28,6 @@ const PG_ERROR_MAP: Record<string, { statusCode: number; error: string; message:
   },
 };
 
-/**
- * Global Fastify-compatible exception filter normalizing all failures into
- * `{ code, success: false, error, message, data: null, timestamp, path }`.
- */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
