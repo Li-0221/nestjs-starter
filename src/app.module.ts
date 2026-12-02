@@ -14,7 +14,6 @@ import { HttpLoggingInterceptor } from './common/interceptors/http-logging.inter
 import { envSchema, type Env } from './config/env.schema.js';
 import * as schema from './database/schema.js';
 import { HealthModule } from './health/health.module.js';
-import { UploadModule } from './upload/upload.module.js';
 import { UsersModule } from './users/users.module.js';
 
 function getClientIp(req: Record<string, any>): string {
@@ -71,7 +70,6 @@ function getClientIp(req: Record<string, any>): string {
     HealthModule,
     UsersModule,
     AuthModule,
-    UploadModule,
   ],
   providers: [
     { provide: APP_PIPE, useClass: StandardSchemaValidationPipe },

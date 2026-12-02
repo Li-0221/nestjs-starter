@@ -1,5 +1,3 @@
-import { rm } from 'node:fs/promises';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { PasswordHasher } from '@nestjs/authentication';
@@ -33,26 +31,6 @@ interface AuthPayload {
   };
 }
 
-function createMultipartBody(
-  fieldName: string,
-  filename: string,
-  content: string | Buffer,
-  contentType = 'text/plain',
-) {
-  const boundary = '----nestjsStarterBoundary7d9a';
-  const header = Buffer.from(
-    `--${boundary}\r\n` +
-      `Content-Disposition: form-data; name="${fieldName}"; filename="${filename}"\r\n` +
-      `Content-Type: ${contentType}\r\n\r\n`,
-  );
-  const body = typeof content === 'string' ? Buffer.from(content) : content;
-  const footer = Buffer.from(`\r\n--${boundary}--\r\n`);
-  return {
-    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
-    payload: Buffer.concat([header, body, footer]),
-  };
-}
-
 describe('NestJS Fastify Drizzle Starter (e2e)', () => {
   const pglite = new PGlite();
   let db: ReturnType<typeof drizzle<typeof schema>>;
@@ -74,7 +52,7 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       .compile();
 
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
-    await configureApp(app);
+    configureApp(app);
 
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
@@ -83,10 +61,6 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
   afterAll(async () => {
     await app.close();
     await pglite.close();
-    await rm(path.resolve(process.cwd(), process.env.UPLOAD_DIR ?? '.test-uploads'), {
-      recursive: true,
-      force: true,
-    });
   });
 
   async function registerUser(email: string, name: string, password = 'StrongPassword123!') {
@@ -125,9 +99,6 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
     expect(spec.paths['/api/v1/auth/login']).toBeDefined();
     expect(spec.paths['/api/v1/users']).toBeDefined();
     expect(spec.paths['/api/v1/users/{id}']).toBeDefined();
-    expect(spec.paths['/api/v1/upload/file']).toBeDefined();
-    expect(spec.paths['/api/v1/upload/chunk']).toBeDefined();
-    expect(spec.paths['/api/v1/upload/merge']).toBeDefined();
 
     const ui = await app.inject({ method: 'GET', url: '/docs' });
     expect(ui.statusCode).toBe(200);
@@ -398,88 +369,6 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       headers: asAdmin,
     });
     expect(afterDelete.statusCode).toBe(404);
-  });
-
-  it('supports Fastify multipart single upload, chunked upload/merge, and static serving', async () => {
-    const uploader = await registerUser('uploader@example.com', 'Uploader');
-    const authHeader = { authorization: `Bearer ${uploader.accessToken}` };
-
-    // Unauthenticated upload is blocked
-    const singlePart = createMultipartBody('file', '../../hello world.txt', 'hello fastify');
-    const unauthUpload = await app.inject({
-      method: 'POST',
-      url: '/api/v1/upload/file',
-      headers: singlePart.headers,
-      payload: singlePart.payload,
-    });
-    expect(unauthUpload.statusCode).toBe(401);
-
-    // Single file upload sanitizes filename and serves via /uploads/
-    const uploaded = await app.inject({
-      method: 'POST',
-      url: '/api/v1/upload/file',
-      headers: { ...authHeader, ...singlePart.headers },
-      payload: singlePart.payload,
-    });
-    expect(uploaded.statusCode).toBe(201);
-    const uploadedJson = uploaded.json<{
-      filename: string;
-      originalName: string;
-      size: number;
-      url: string;
-    }>();
-    expect(uploadedJson.originalName).toBe('hello_world.txt');
-    expect(uploadedJson.size).toBe(Buffer.byteLength('hello fastify'));
-    expect(uploadedJson.url).toMatch(/^\/uploads\//);
-
-    const fetched = await app.inject({ method: 'GET', url: uploadedJson.url });
-    expect(fetched.statusCode).toBe(200);
-    expect(fetched.body).toBe('hello fastify');
-
-    // Reject path traversal hash in chunk upload
-    const badChunk = createMultipartBody('file', 'chunk', 'abc');
-    const badHashRes = await app.inject({
-      method: 'POST',
-      url: '/api/v1/upload/chunk?hash=../escape&index=0',
-      headers: { ...authHeader, ...badChunk.headers },
-      payload: badChunk.payload,
-    });
-    expect(badHashRes.statusCode).toBe(400);
-
-    // Chunked upload + merge
-    const fileHash = 'sha256_demo_hash_1234';
-    const chunk0 = createMultipartBody('file', 'part0', 'Hello, ');
-    const chunk1 = createMultipartBody('file', 'part1', 'Chunked Fastify!');
-
-    const res0 = await app.inject({
-      method: 'POST',
-      url: `/api/v1/upload/chunk?hash=${fileHash}&index=0`,
-      headers: { ...authHeader, ...chunk0.headers },
-      payload: chunk0.payload,
-    });
-    expect(res0.statusCode).toBe(201);
-
-    const res1 = await app.inject({
-      method: 'POST',
-      url: `/api/v1/upload/chunk?hash=${fileHash}&index=1`,
-      headers: { ...authHeader, ...chunk1.headers },
-      payload: chunk1.payload,
-    });
-    expect(res1.statusCode).toBe(201);
-
-    const merged = await app.inject({
-      method: 'POST',
-      url: '/api/v1/upload/merge',
-      headers: authHeader,
-      payload: { hash: fileHash, filename: 'greeting.txt' },
-    });
-    expect(merged.statusCode).toBe(201);
-    const mergedJson = merged.json<{ url: string; size: number }>();
-    expect(mergedJson.size).toBe(Buffer.byteLength('Hello, Chunked Fastify!'));
-
-    const mergedFetched = await app.inject({ method: 'GET', url: mergedJson.url });
-    expect(mergedFetched.statusCode).toBe(200);
-    expect(mergedFetched.body).toBe('Hello, Chunked Fastify!');
   });
 
   it('rate-limits repeated failed login attempts per account', async () => {

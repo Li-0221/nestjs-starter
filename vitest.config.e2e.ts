@@ -14,8 +14,6 @@ export default defineConfig({
       DATABASE_URL: 'postgres://postgres:postgres@localhost:5432/nestjs_starter_test',
       JWT_SECRET: 'test-only-jwt-secret-of-at-least-32-bytes',
       CORS_ORIGINS: 'http://localhost:3000',
-      UPLOAD_DIR: '.test-uploads',
-      MAX_FILE_SIZE_MB: '5',
     },
   },
 });

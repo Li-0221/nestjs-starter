@@ -30,7 +30,7 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/drizzle ./drizzle
 
-RUN mkdir -p /app/uploads && chown -R node:node /app
+RUN chown -R node:node /app
 USER node
 
 EXPOSE 3000

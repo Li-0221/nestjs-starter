@@ -59,11 +59,6 @@ services:
       ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
       REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-30d}
       REFRESH_TOKEN_ABSOLUTE_TTL: ${REFRESH_TOKEN_ABSOLUTE_TTL:-90d}
-      UPLOAD_DIR: ${UPLOAD_DIR:-uploads}
-      MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-20}
-    volumes:
-      - uploads_data:/app/uploads
 
 volumes:
   pgdata:
-  uploads_data:

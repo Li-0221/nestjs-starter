@@ -30,8 +30,6 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
-    "@fastify/compress": "^9.3.1",
-    "@fastify/multipart": "^10.1.9",
     "@fastify/static": "^10.1.10",
     "@nestjs/authentication": "^0.1.8",
     "@nestjs/authorization": "^0.1.4",

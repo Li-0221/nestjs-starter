@@ -27,7 +27,7 @@ async function bootstrap() {
     },
   );
 
-  const config = await configureApp(app);
+  const config = configureApp(app);
   const port = config.get('PORT', { infer: true });
   const host = config.get('HOST', { infer: true });
   await app.listen(port, host);

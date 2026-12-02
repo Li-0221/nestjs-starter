@@ -1,11 +1,11 @@
 # NestJS 12 Fastify + PostgreSQL + Drizzle Starter
 
-A modern, production-ready NestJS 12 starter template built with **native ESM**, **Fastify 5** (no Express), **PostgreSQL**, **Drizzle ORM**, **Docker**, **Zod v4 Standard Schema**, **JWT Authentication + Refresh Token Rotation**, **Policy-based RBAC Authorization**, and **Fastify Multipart File Upload**.
+A modern, production-ready NestJS 12 starter template built with **native ESM**, **Fastify 5** (no Express), **PostgreSQL**, **Drizzle ORM**, **Docker**, **Zod v4 Standard Schema**, **JWT Authentication + Refresh Token Rotation**, and **Policy-based RBAC Authorization**.
 
 ## Tech Stack
 
 - **Framework**: NestJS 12 (`@nestjs/core`, `@nestjs/common`) with native ESM (`"type": "module"`, TypeScript 6 `nodenext`)
-- **HTTP Adapter**: `@nestjs/platform-fastify` + Fastify 5 + `@fastify/compress` + `@fastify/multipart` + `@fastify/static` (zero Express dependencies)
+- **HTTP Adapter**: `@nestjs/platform-fastify` + Fastify 5 + `@fastify/static` (Swagger UI assets; zero Express dependencies)
 - **Database**: PostgreSQL 17 + `@nestjs/drizzle` + Drizzle ORM + `drizzle-kit` + `pg`
 - **Validation & Serialization**: Native NestJS 12 `StandardSchemaValidationPipe` & `StandardSchemaSerializerInterceptor` powered by Zod v4
 - **OpenAPI / Swagger**: `@nestjs/swagger` (natively converting Zod v4 Standard JSON Schemas)
@@ -29,10 +29,9 @@ A modern, production-ready NestJS 12 starter template built with **native ESM**,
 │   ├── config/                      # Zod-validated environment schema
 │   ├── database/                    # Drizzle schema, DB types, migrator, seed script
 │   ├── health/                      # Terminus liveness & PostgreSQL readiness probes
-│   ├── upload/                      # Fastify multipart single & chunked upload + merge
 │   ├── users/                       # User CRUD + UserPolicy (admin & self access control)
 │   ├── app.module.ts                # Root module wiring Drizzle, Auth, AuthZ, Throttler, Pipes
-│   ├── app.setup.ts                 # Shared Fastify plugins, CORS, Swagger, static uploads
+│   ├── app.setup.ts                 # Shared security headers, CORS, Swagger setup
 │   └── main.ts                      # Fastify 5 bootstrap & structured logger
 └── test/
     ├── app.e2e-spec.ts              # Full Fastify + PGlite E2E test suite
@@ -116,8 +115,3 @@ docker compose up --build
 - `GET /api/v1/users/:id` — Get user by UUID *(admin or self)*
 - `PATCH /api/v1/users/:id` — Update user *(admin or self; `role` / `isActive` require admin)*
 - `DELETE /api/v1/users/:id` — Delete user *(admin only; cannot delete self)*
-
-### File Upload (Fastify Multipart + Static Serving)
-- `POST /api/v1/upload/file` — Upload single file (`multipart/form-data`), served at `/uploads/<filename>` *(authenticated)*
-- `POST /api/v1/upload/chunk?hash=<hash>&index=<n>` — Upload file chunk *(authenticated)*
-- `POST /api/v1/upload/merge` — Merge uploaded chunks into final file *(authenticated)*

@@ -32,8 +32,6 @@ export const envSchema = z.object({
         .filter(Boolean),
     )
     .pipe(z.array(z.url())),
-  UPLOAD_DIR: z.string().trim().min(1).default('uploads'),
-  MAX_FILE_SIZE_MB: z.coerce.number().positive().max(500).default(20),
 });
 
 export type Env = z.infer<typeof envSchema>;
