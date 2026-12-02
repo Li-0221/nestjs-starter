@@ -1,88 +1,84 @@
-import { MiddlewareConsumer, Module, Logger } from "@nestjs/common";
-import { APP_INTERCEPTOR, APP_GUARD } from "@nestjs/core";
-import { ConfigModule } from "@nestjs/config";
-import { CacheModule, CacheInterceptor } from "@nestjs/cache-manager";
-import { ThrottlerModule } from "@nestjs/throttler";
-import { AppController } from "./app.controller";
-import { AppService } from "./app.service";
-import { AuthModule } from "./auth/auth.module";
-import { AuthGuard } from "./common/guard/auth.guard";
-import { JwtModule } from "@nestjs/jwt";
-import { PrismaModule, loggingMiddleware } from "nestjs-prisma";
-import { ThrottlerBehindProxyGuard } from "@/common/guard/throttler-behind-proxy.guard";
-import { UserModule } from "./user/user.module";
-import { FileModule } from "./upload/upload.module";
-import config from "./common/configs/config";
-import { WinstonModule } from "nest-winston";
-import { winstonConfig } from "./common/configs/winston.config";
+import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import { AuthenticationModule } from '@nestjs/authentication';
+import { AuthorizationModule } from '@nestjs/authorization';
+import { DrizzleModule } from '@nestjs/drizzle';
+import { ThrottlerGuard, ThrottlerModule, minutes, normalizeIp } from '@nestjs/throttler';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { accountEmail } from './auth/account-email.js';
+import { AuthModule } from './auth/auth.module.js';
+import './auth/auth.types.js';
+import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
+import { HttpLoggingInterceptor } from './common/interceptors/http-logging.interceptor.js';
+import { envSchema, type Env } from './config/env.schema.js';
+import * as schema from './database/schema.js';
+import { HealthModule } from './health/health.module.js';
+import { UploadModule } from './upload/upload.module.js';
+import { UsersModule } from './users/users.module.js';
+
+function getClientIp(req: Record<string, any>): string {
+  const proxied = Array.isArray(req.ips) && typeof req.ips[0] === 'string' ? req.ips[0] : undefined;
+  const rawIp = proxied ?? (typeof req.ip === 'string' ? req.ip : '');
+  return normalizeIp(rawIp);
+}
 
 @Module({
   imports: [
-    WinstonModule.forRoot(winstonConfig),
-
-    PrismaModule.forRoot({
-      isGlobal: true,
-      prismaServiceOptions: {
-        middlewares: [
-          // configure your prisma middleware
-          loggingMiddleware({
-            logger: new Logger("PrismaMiddleware"),
-            logLevel: "log"
-          })
-        ]
-      }
-    }),
-
-    JwtModule.register({
-      global: true,
-      secret: process.env.JWT_ACCESS_SECRET,
-      signOptions: { expiresIn: "7days" }
-    }),
-
-    // @SkipThrottle() 取消对某个路由的节流限制
-    // @Throttle() 覆盖默认配置
-    ThrottlerModule.forRoot([
-      {
-        ttl: 60 * 1000, //60s 内一个接口允许请求 600次
-        limit: 600
-      }
-    ]),
-
-    // 如需使用redis https://docs.nestjs.com/techniques/caching#different-stores
-    CacheModule.register({ max: 100, isGlobal: true }),
-
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [config]
+      validationSchema: envSchema,
     }),
-
+    DrizzleModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => ({
+        drizzle,
+        connection: config.get('DATABASE_URL', { infer: true }),
+        schema,
+      }),
+    }),
+    AuthenticationModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => ({
+        accessToken: {
+          key: config.get('JWT_SECRET', { infer: true }),
+          issuer: 'nestjs-starter',
+          audience: 'nestjs-starter',
+          ttl: config.get('ACCESS_TOKEN_TTL', { infer: true }),
+        },
+        refreshToken: {
+          ttl: config.get('REFRESH_TOKEN_TTL', { infer: true }),
+          absoluteTtl: config.get('REFRESH_TOKEN_ABSOLUTE_TTL', { infer: true }),
+        },
+      }),
+    }),
+    AuthorizationModule.forRoot(),
+    ThrottlerModule.forRoot([
+      {
+        name: 'default',
+        ttl: minutes(1),
+        limit: 100,
+        getTracker: (req) => getClientIp(req),
+      },
+      {
+        name: 'account',
+        ttl: minutes(15),
+        limit: 5,
+        skipIf: (context) => !accountEmail(context.switchToHttp().getRequest()),
+        getTracker: (req) => `${accountEmail(req)}|${getClientIp(req)}`,
+      },
+    ]),
+    HealthModule,
+    UsersModule,
     AuthModule,
-    UserModule,
-    FileModule
+    UploadModule,
   ],
-  controllers: [AppController],
   providers: [
-    // token守卫
-    {
-      provide: APP_GUARD,
-      useClass: AuthGuard
-    },
-
-    // 请求守卫
-    {
-      provide: APP_GUARD,
-      useClass: ThrottlerBehindProxyGuard
-    },
-
-    // BUG https://juejin.cn/post/7290795913136799800
-    // BUG 他会缓存get请求 如果短时间对一个get请求多次 他会读缓存。我调了删除接口 然后调列表接口 ，然后再删一个 再调列表。界面没有刷新
-    // 缓存拦截器
-    {
-      provide: APP_INTERCEPTOR,
-      useClass: CacheInterceptor
-    },
-
-    AppService
-  ]
+    { provide: APP_PIPE, useClass: StandardSchemaValidationPipe },
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    { provide: APP_INTERCEPTOR, useClass: HttpLoggingInterceptor },
+    ThrottlerGuard,
+    { provide: APP_GUARD, useExisting: ThrottlerGuard },
+  ],
 })
 export class AppModule {}

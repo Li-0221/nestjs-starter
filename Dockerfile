@@ -1,45 +1,41 @@
-# ---- 基础构建环境 (Stage 1: builder) ----
-FROM node:22-alpine AS builder
+FROM node:24-slim AS base
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN npm install -g pnpm@10.34.4
+WORKDIR /app
 
-RUN apk add --no-cache openssl
-
-RUN npm install -g pnpm 
-
-WORKDIR /usr/src/app
-
-COPY package.json pnpm-lock.yaml ./
-
+FROM base AS deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
-COPY prisma ./prisma/
-COPY src ./src/
-COPY public ./public/
-COPY publicFile ./publicFile/
-COPY .env ./
-COPY tsconfig.json tsconfig.build.json nest-cli.json ./
-COPY ecosystem.config.js ./
+FROM base AS builder
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json tsconfig.build.json nest-cli.json drizzle.config.ts ./
+COPY src ./src
+COPY drizzle ./drizzle
+RUN pnpm build
 
-RUN  pnpm prisma:generate
+FROM base AS prod-deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile --prod
 
-RUN pnpm run build
+FROM node:24-slim AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=3000
+ENV HOST=0.0.0.0
 
-RUN pnpm prune --prod
+COPY --from=prod-deps /app/package.json ./
+COPY --from=prod-deps /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/drizzle ./drizzle
 
-# ---- 生产环境镜像 (Stage 2: production) ----
-FROM node:22-alpine AS production
-
-RUN npm install -g pm2 
-
-RUN apk add --no-cache openssl
-
-WORKDIR /usr/src/app
-
-COPY --from=builder /usr/src/app/node_modules ./node_modules
-COPY --from=builder /usr/src/app/dist ./dist
-COPY --from=builder /usr/src/app/prisma ./prisma
-COPY --from=builder /usr/src/app/package.json ./package.json
-COPY --from=builder /usr/src/app/ecosystem.config.js ./
+RUN mkdir -p /app/uploads && chown -R node:node /app
+USER node
 
 EXPOSE 3000
 
-CMD ["pm2-runtime", "ecosystem.config.js"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/v1/health/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+CMD ["node", "dist/main.js"]

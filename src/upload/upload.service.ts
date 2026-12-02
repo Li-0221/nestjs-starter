@@ -1,118 +1,137 @@
-import { Injectable, BadRequestException } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
-import { UploadConfig } from "@/common/configs/config.interface";
-import * as fs from "fs";
-import * as path from "path";
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, readdir, rm, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { finished, pipeline } from 'node:stream/promises';
+import type { MultipartFile } from '@fastify/multipart';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  PayloadTooLargeException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from '../config/env.schema.js';
 
 @Injectable()
 export class UploadService {
-  private uploadPath: string;
+  readonly uploadDir: string;
 
-  constructor(private readonly configService: ConfigService) {
-    const config = this.configService.get<UploadConfig>("upload");
-    this.uploadPath = path.join(process.cwd(), config.path);
+  constructor(configService: ConfigService<Env, true>) {
+    this.uploadDir = path.resolve(process.cwd(), configService.get('UPLOAD_DIR', { infer: true }));
   }
 
-  /**
-   * 处理切片上传
-   * @param file 当前上传的切片文件 (Multer处理后的临时文件)
-   * @param name 原始文件名 (前端传递，例如: avatar.png)
-   * @param hash 文件hash (建议前端传递唯一hash，用于创建文件夹)
-   * @param index 切片索引 (前端传递)
-   */
-  async largeUpload(file: Express.Multer.File, name: string, hash: string, index: number) {
-    // 1. 定义切片临时目录: public/uploads/temp_HASH
-    const chunkDir = path.join(this.uploadPath, `temp_${hash}`);
+  async saveSingleFile(part: MultipartFile) {
+    await mkdir(this.uploadDir, { recursive: true });
 
-    // 2. 如果目录不存在则创建
-    if (!fs.existsSync(chunkDir)) {
-      fs.mkdirSync(chunkDir, { recursive: true });
-    }
+    const originalName = sanitizeFilename(part.filename || 'file');
+    const filename = `${randomUUID()}-${originalName}`;
+    const destPath = resolveSafeChild(this.uploadDir, filename);
 
-    // 3. 移动切片文件 (比 copy + rm 更快)
-    // 目标文件名: temp_HASH/hash-index
-    const destPath = path.join(chunkDir, `${hash}-${index}`);
-
-    try {
-      fs.renameSync(file.path, destPath);
-    } catch (error) {
-      // 跨分区移动可能失败，降级为 copy + unlink
-      fs.copyFileSync(file.path, destPath);
-      fs.unlinkSync(file.path);
-    }
+    await this.writeStreamToFile(part, destPath);
+    const info = await stat(destPath);
 
     return {
-      message: `切片 ${index} 上传成功`,
-      path: destPath
+      filename,
+      originalName,
+      mimetype: part.mimetype,
+      size: info.size,
+      url: `/uploads/${encodeURIComponent(filename)}`,
     };
   }
 
-  /**
-   * 合并切片
-   * @param name 最终文件名
-   * @param hash 文件hash
-   */
-  async merge(name: string, hash: string) {
-    const chunkDir = path.join(this.uploadPath, `temp_${hash}`);
+  async saveChunk(part: MultipartFile, hash: string, index: number) {
+    const chunkDir = resolveSafeChild(this.uploadDir, `temp_${hash}`);
+    await mkdir(chunkDir, { recursive: true });
 
-    if (!fs.existsSync(chunkDir)) {
-      throw new BadRequestException("切片目录不存在或已过期");
-    }
+    const chunkPath = resolveSafeChild(chunkDir, String(index));
+    await this.writeStreamToFile(part, chunkPath);
+    const info = await stat(chunkPath);
 
-    // 1. 读取并排序切片
-    const chunks = fs.readdirSync(chunkDir).sort((a, b) => {
-      // 文件名格式: hash-index
-      const indexA = parseInt(a.split("-").pop());
-      const indexB = parseInt(b.split("-").pop());
-      return indexA - indexB;
-    });
+    return {
+      hash,
+      index,
+      size: info.size,
+    };
+  }
 
-    if (chunks.length === 0) {
-      throw new BadRequestException("没有可合并的切片");
-    }
+  async mergeChunks(hash: string, rawFilename: string) {
+    const chunkDir = resolveSafeChild(this.uploadDir, `temp_${hash}`);
 
-    // 2. 定义最终文件路径
-    const finalFilePath = path.join(this.uploadPath, name);
-
-    // 如果文件已存在，先删除 (可选策略)
-    if (fs.existsSync(finalFilePath)) {
-      fs.unlinkSync(finalFilePath);
-    }
-
-    // 3. 创建写入流 (最终文件)
-    const writeStream = fs.createWriteStream(finalFilePath);
-
-    // 4. 串行合并 (关键优化点: 必须按顺序一个接一个写入)
+    let entries: string[];
     try {
-      for (const chunk of chunks) {
-        const chunkPath = path.join(chunkDir, chunk);
-        // 读取切片流
-        const readStream = fs.createReadStream(chunkPath);
+      entries = await readdir(chunkDir);
+    } catch {
+      throw new NotFoundException('Chunk directory not found or expired');
+    }
 
-        // 使用 pipeline 管道传输，设置 end: false 保持写入流开启
-        // 注意：这里不能直接 pipe，因为 pipe 默认会结束目标流
-        await new Promise<void>((resolve, reject) => {
-          readStream.pipe(writeStream, { end: false });
-          readStream.on("end", () => resolve());
-          readStream.on("error", reject);
-        });
+    const sortedChunks = entries
+      .filter((entry) => /^\d+$/.test(entry))
+      .sort((a, b) => Number(a) - Number(b));
+
+    if (sortedChunks.length === 0) {
+      throw new BadRequestException('No chunks available to merge');
+    }
+
+    const safeName = sanitizeFilename(rawFilename);
+    const filename = `${randomUUID()}-${safeName}`;
+    const destPath = resolveSafeChild(this.uploadDir, filename);
+
+    const writeStream = createWriteStream(destPath);
+    try {
+      for (const chunkName of sortedChunks) {
+        const chunkPath = resolveSafeChild(chunkDir, chunkName);
+        const readStream = createReadStream(chunkPath);
+        for await (const buffer of readStream) {
+          if (!writeStream.write(buffer)) {
+            await once(writeStream, 'drain');
+          }
+        }
       }
-
-      // 5. 关闭写入流
       writeStream.end();
-
-      // 6. 删除切片临时目录
-      fs.rmSync(chunkDir, { recursive: true, force: true });
-
-      // 7. 返回访问地址
-      const config = this.configService.get<UploadConfig>("upload");
-      return {
-        url: `${config.prefix}/${name}`,
-        filename: name
-      };
+      await finished(writeStream);
     } catch (error) {
-      writeStream.close();
-      throw new BadRequestException("文件合并失败: " + error.message);
+      writeStream.destroy();
+      await rm(destPath, { force: true });
+      throw error;
+    }
+
+    await rm(chunkDir, { recursive: true, force: true });
+    const info = await stat(destPath);
+
+    return {
+      filename,
+      size: info.size,
+      url: `/uploads/${encodeURIComponent(filename)}`,
+    };
+  }
+
+  private async writeStreamToFile(part: MultipartFile, destPath: string): Promise<void> {
+    try {
+      await pipeline(part.file, createWriteStream(destPath));
+      if (part.file.truncated) {
+        await rm(destPath, { force: true });
+        throw new PayloadTooLargeException('Uploaded file exceeds maximum allowed size');
+      }
+    } catch (error) {
+      await rm(destPath, { force: true });
+      throw error;
     }
   }
+}
+
+export function sanitizeFilename(rawName: string): string {
+  const base = path.basename(rawName).trim();
+  const cleaned = base.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '');
+  return cleaned || 'file';
+}
+
+function resolveSafeChild(parentDir: string, childName: string): string {
+  const resolved = path.resolve(parentDir, childName);
+  const relative = path.relative(parentDir, resolved);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    throw new BadRequestException('Invalid file path');
+  }
+  return resolved;
 }

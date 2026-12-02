@@ -1,48 +1,126 @@
-import { Controller, Post, Body } from "@nestjs/common";
-import { AuthService } from "./auth.service";
-import { CreateUserDto } from "./dto/create-user.dto";
-import { LoginDto } from "./dto/login.dto";
-import { ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
-import { Public } from "@/common/decorator/auth.decorator";
-import { UserDto } from "@/user/dto/user.dto";
-import { UserResetDto } from "./dto/user-reset.dto";
-import { Throttle } from "@nestjs/throttler";
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  SerializeOptions,
+  StandardSchemaSerializerInterceptor,
+  UseInterceptors,
+} from '@nestjs/common';
+import { CurrentUser, Public } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiSecurity,
+  ApiTags,
+} from '@nestjs/swagger';
+import { SkipThrottle, Throttle, hours, minutes } from '@nestjs/throttler';
+import type { User } from '../users/user.js';
+import { userResponseSchema } from '../users/users.schemas.js';
+import {
+  authResponseSchema,
+  changePasswordSchema,
+  loginSchema,
+  refreshTokenSchema,
+  registerSchema,
+  tokenPairResponseSchema,
+  type ChangePasswordDto,
+  type LoginDto,
+  type RefreshTokenDto,
+  type RegisterDto,
+} from './auth.schemas.js';
+import { AuthService } from './auth.service.js';
 
-@ApiTags("登陆模块")
-@Public()
-@Controller("auth")
+@ApiTags('Auth')
+@UseInterceptors(StandardSchemaSerializerInterceptor)
+@Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  @Post("admin")
-  @ApiOperation({ summary: "管理员登录" })
-  adminLogin(@Body() adminLoginDto: LoginDto) {
-    return this.authService.adminLogin(adminLoginDto);
+  @Public()
+  @ApiSecurity({})
+  @SkipThrottle({ account: true })
+  @Throttle({ default: { limit: 10, ttl: hours(1) } })
+  @Post('register')
+  @SerializeOptions({ schema: authResponseSchema })
+  @ApiOperation({ summary: 'Register a new user account' })
+  @ApiCreatedResponse({ standardSchema: authResponseSchema })
+  register(@Body({ schema: registerSchema }) dto: RegisterDto) {
+    return this.authService.register(dto);
   }
 
-  @Post("registered")
-  @ApiOperation({ summary: "用户注册" })
-  registered(@Body() createUserDto: CreateUserDto) {
-    return this.authService.create(createUserDto);
+  @Public()
+  @ApiSecurity({})
+  @HttpCode(HttpStatus.OK)
+  @Throttle({
+    default: { limit: 30, ttl: minutes(15) },
+    account: { limit: 5, ttl: minutes(15) },
+  })
+  @Post('login')
+  @SerializeOptions({ schema: authResponseSchema })
+  @ApiOperation({ summary: 'Sign in with email and password' })
+  @ApiOkResponse({ standardSchema: authResponseSchema })
+  login(@Body({ schema: loginSchema }) dto: LoginDto) {
+    return this.authService.login(dto);
   }
 
-  @Post("login")
-  @ApiOperation({ summary: "用户登录" })
-  @ApiOkResponse({ type: UserDto })
-  login(@Body() userLoginDto: LoginDto) {
-    return this.authService.login(userLoginDto);
+  @Public()
+  @ApiSecurity({})
+  @HttpCode(HttpStatus.OK)
+  @Post('refresh')
+  @SerializeOptions({ schema: tokenPairResponseSchema })
+  @ApiOperation({ summary: 'Rotate refresh token and issue a new token pair' })
+  @ApiOkResponse({ standardSchema: tokenPairResponseSchema })
+  refresh(@Body({ schema: refreshTokenSchema }) dto: RefreshTokenDto) {
+    return this.authService.refresh(dto.refreshToken);
   }
 
-  @Post("resetPwd")
-  @ApiOperation({ summary: "用户重置密码" })
-  reset(@Body() userResetDto: UserResetDto) {
-    return this.authService.resetPwd(userResetDto);
+  @Public()
+  @ApiSecurity({})
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Post('logout')
+  @ApiOperation({ summary: 'Revoke a refresh token family (single device logout)' })
+  @ApiNoContentResponse({ description: 'Session revoked' })
+  logout(@Body({ schema: refreshTokenSchema }) dto: RefreshTokenDto) {
+    return this.authService.logout(dto.refreshToken);
   }
 
-  // @Throttle({ default: { limit: 1, ttl: 59000 } }) //60s内只能请求一次
-  @Post("sms")
-  @ApiOperation({ summary: "短信验证码" })
-  sms() {
-    return this.authService.sms();
+  @Get('me')
+  @Can.Anyone()
+  @ApiBearerAuth()
+  @SerializeOptions({ schema: userResponseSchema })
+  @ApiOperation({ summary: 'Get the currently authenticated user profile' })
+  @ApiOkResponse({ standardSchema: userResponseSchema })
+  me(@CurrentUser() user: User) {
+    return user;
+  }
+
+  @Post('logout-all')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Can.Anyone()
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Revoke all refresh token families for the current user' })
+  @ApiNoContentResponse({ description: 'All sessions revoked' })
+  logoutAll(@CurrentUser('id') userId: string) {
+    return this.authService.logoutAll(userId);
+  }
+
+  @Post('change-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Can.Anyone()
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Change password and revoke existing refresh tokens' })
+  @ApiNoContentResponse({ description: 'Password updated' })
+  changePassword(
+    @CurrentUser() user: User,
+    @Body({ schema: changePasswordSchema }) dto: ChangePasswordDto,
+  ) {
+    return this.authService.changePassword(user, dto);
   }
 }

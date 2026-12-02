@@ -1,83 +1,107 @@
-import { Injectable, Inject, UnauthorizedException, InternalServerErrorException } from "@nestjs/common";
-import bcrypt from "bcryptjs";
-import { CreateUserDto } from "./dto/create-user.dto";
-import { PrismaService } from "nestjs-prisma";
-import { CACHE_MANAGER } from "@nestjs/cache-manager";
-import { Cache } from "cache-manager";
-import { JwtService } from "@nestjs/jwt";
-import { LoginDto } from "@/auth/dto/login.dto";
-import { UserResetDto } from "./dto/user-reset.dto";
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import type { User } from '../users/user.js';
+import { UsersRepository } from '../users/users.repository.js';
+import type { ChangePasswordDto, LoginDto, RegisterDto } from './auth.schemas.js';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
-    private readonly prisma: PrismaService,
-    private jwtService: JwtService,
-    @Inject(CACHE_MANAGER) private readonly cacheManager: Cache
+    private readonly usersRepository: UsersRepository,
+    private readonly passwordHasher: PasswordHasher,
+    private readonly tokenService: TokenService,
   ) {}
 
-  async adminLogin({ phone, password }: LoginDto) {
-    const user = await this.prisma.admin.findUnique({ where: { phone } });
-    if (!user) throw new InternalServerErrorException("用户不存在");
-
-    if (bcrypt.compareSync(password, user.password)) {
-      const token = await this.jwtService.signAsync(user, {
-        secret: process.env.JWT_ACCESS_SECRET
-      });
-      delete user.password;
-      return { ...user, token };
-    }
-    throw new UnauthorizedException("密码错误");
-  }
-
-  async create(createUserDto: CreateUserDto) {
-    const user = await this.prisma.user.findUnique({
-      where: { phone: createUserDto.phone }
+  async register(dto: RegisterDto) {
+    const passwordHash = await this.passwordHasher.hash(dto.password);
+    const user = await this.usersRepository.create({
+      email: dto.email,
+      name: dto.name,
+      passwordHash,
+      role: 'user',
+      isActive: true,
     });
-    if (user) throw new InternalServerErrorException("用户已存在");
-    const password = bcrypt.hashSync(createUserDto.password, 10);
-    await this.prisma.user.create({
-      data: { ...createUserDto, password }
-    });
-    return "注册成功";
-  }
-
-  async resetPwd(userResetDto: UserResetDto) {
-    const { phone, password } = userResetDto;
-    const user = await this.prisma.user.findUnique({
-      where: { phone }
-    });
-    if (user) {
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: { password: bcrypt.hashSync(password, 10) }
-      });
-      return "重置成功";
-    } else {
-      throw new InternalServerErrorException("没有查到该用户");
+    if (!user) {
+      throw new ConflictException('Email already registered');
     }
+
+    const tokens = await this.tokenService.issue(user.id, {
+      method: 'password',
+      claims: { role: user.role },
+    });
+    return {
+      ...tokens,
+      tokenType: 'Bearer' as const,
+      user,
+    };
   }
 
-  async login({ phone, password }: LoginDto) {
-    const user = await this.prisma.user.findUnique({ where: { phone } });
-    if (!user) throw new InternalServerErrorException("没有查到该用户");
-    if (user.status === "Disabled") throw new InternalServerErrorException("您已被冻结，请联系管理员");
-    if (bcrypt.compareSync(password, user.password)) {
-      delete user.token;
-      delete user.password;
-      const token = await this.jwtService.signAsync(user, {
-        secret: process.env.JWT_ACCESS_SECRET
-      });
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: { token, lastLoginAt: new Date() }
-      });
-      return { ...user, token };
+  async login(dto: LoginDto) {
+    const found = await this.usersRepository.findCredentials(dto.email);
+    const valid = await this.passwordHasher.verify(dto.password, found?.passwordHash);
+    if (!valid || !found) {
+      this.logger.warn('Login failed', { email: dto.email });
+      throw new UnauthorizedException('Invalid email or password');
     }
-    throw new UnauthorizedException("密码错误");
+
+    if (!found.user.isActive) {
+      throw new ForbiddenException('Account is disabled');
+    }
+
+    if (this.passwordHasher.needsRehash(found.passwordHash)) {
+      const upgradedHash = await this.passwordHasher.hash(dto.password);
+      await this.usersRepository.updatePasswordHash(found.user.id, upgradedHash);
+    }
+
+    const lastLoginAt = await this.usersRepository.touchLastLogin(found.user.id);
+
+    const tokens = await this.tokenService.issue(found.user.id, {
+      method: 'password',
+      claims: { role: found.user.role },
+    });
+    return {
+      ...tokens,
+      tokenType: 'Bearer' as const,
+      user: {
+        ...found.user,
+        lastLoginAt,
+      },
+    };
   }
 
-  async sms() {
-    return "11";
+  async refresh(refreshToken: string) {
+    const tokens = await this.tokenService.refresh(refreshToken);
+    return {
+      ...tokens,
+      tokenType: 'Bearer' as const,
+    };
+  }
+
+  async logout(refreshToken: string): Promise<void> {
+    await this.tokenService.revoke(refreshToken);
+  }
+
+  async logoutAll(userId: string): Promise<void> {
+    await this.tokenService.revokeAll(userId);
+  }
+
+  async changePassword(user: User, dto: ChangePasswordDto): Promise<void> {
+    const found = await this.usersRepository.findCredentials(user.email);
+    const valid = await this.passwordHasher.verify(dto.currentPassword, found?.passwordHash);
+    if (!valid || !found) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+
+    const newHash = await this.passwordHasher.hash(dto.newPassword);
+    await this.usersRepository.updatePasswordHash(user.id, newHash);
+    await this.tokenService.revokeAll(user.id);
   }
 }
