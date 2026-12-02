@@ -11,6 +11,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { SkipThrottle, Throttle, hours, minutes } from '@nestjs/throttler';
+import { apiResponseSchema } from '../common/schemas/api-response.schema.js';
 import type { User } from '../users/user.js';
 import { userResponseSchema } from '../users/users.schemas.js';
 import {
@@ -38,7 +39,7 @@ export class AuthController {
   @Throttle({ default: { limit: 10, ttl: hours(1) } })
   @Post('register')
   @ApiOperation({ summary: 'Register a new user account' })
-  @ApiCreatedResponse({ standardSchema: authResponseSchema })
+  @ApiCreatedResponse({ standardSchema: apiResponseSchema(authResponseSchema) })
   register(@Body({ schema: registerSchema }) dto: RegisterDto) {
     return this.authService.register(dto);
   }
@@ -52,7 +53,7 @@ export class AuthController {
   })
   @Post('login')
   @ApiOperation({ summary: 'Sign in with email and password' })
-  @ApiOkResponse({ standardSchema: authResponseSchema })
+  @ApiOkResponse({ standardSchema: apiResponseSchema(authResponseSchema) })
   login(@Body({ schema: loginSchema }) dto: LoginDto) {
     return this.authService.login(dto);
   }
@@ -62,7 +63,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Post('refresh')
   @ApiOperation({ summary: 'Rotate refresh token and issue a new token pair' })
-  @ApiOkResponse({ standardSchema: tokenPairResponseSchema })
+  @ApiOkResponse({ standardSchema: apiResponseSchema(tokenPairResponseSchema) })
   refresh(@Body({ schema: refreshTokenSchema }) dto: RefreshTokenDto) {
     return this.authService.refresh(dto.refreshToken);
   }
@@ -81,7 +82,7 @@ export class AuthController {
   @Can.Anyone()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get the currently authenticated user profile' })
-  @ApiOkResponse({ standardSchema: userResponseSchema })
+  @ApiOkResponse({ standardSchema: apiResponseSchema(userResponseSchema) })
   me(@CurrentUser() user: User) {
     return user;
   }

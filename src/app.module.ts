@@ -11,6 +11,7 @@ import { AuthModule } from './auth/auth.module.js';
 import './auth/auth.types.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { HttpLoggingInterceptor } from './common/interceptors/http-logging.interceptor.js';
+import { TransformResponseInterceptor } from './common/interceptors/transform-response.interceptor.js';
 import { envSchema, type Env } from './config/env.schema.js';
 import * as schema from './database/schema.js';
 import { HealthModule } from './health/health.module.js';
@@ -75,6 +76,7 @@ function getClientIp(req: Record<string, any>): string {
     { provide: APP_PIPE, useClass: StandardSchemaValidationPipe },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     { provide: APP_INTERCEPTOR, useClass: HttpLoggingInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: TransformResponseInterceptor },
     ThrottlerGuard,
     { provide: APP_GUARD, useExisting: ThrottlerGuard },
   ],

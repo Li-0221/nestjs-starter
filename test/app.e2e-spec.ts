@@ -14,6 +14,13 @@ import type { Database } from '../src/database/database.types.js';
 import * as schema from '../src/database/schema.js';
 import { users } from '../src/database/schema.js';
 
+interface Envelope<T> {
+  code: number;
+  success: boolean;
+  message: string;
+  data: T;
+}
+
 interface AuthPayload {
   accessToken: string;
   refreshToken: string;
@@ -70,10 +77,12 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       payload: { email, name, password },
     });
     expect(res.statusCode).toBe(201);
-    return res.json<AuthPayload>();
+    const body = res.json<Envelope<AuthPayload>>();
+    expect(body).toMatchObject({ code: 200, success: true, message: 'OK' });
+    return body.data;
   }
 
-  it('serves health probes with built-in security headers', async () => {
+  it('serves raw health probes with built-in security headers', async () => {
     const live = await app.inject({ method: 'GET', url: '/api/v1/health/live' });
     expect(live.statusCode).toBe(200);
     expect(live.json()).toMatchObject({ status: 'ok' });
@@ -105,12 +114,19 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
     expect(ui.body).toContain('Swagger UI');
   });
 
-  it('rejects unauthenticated requests and returns structured validation errors', async () => {
+  it('wraps unauthenticated and validation failures in unified error envelope', async () => {
     const unauthMe = await app.inject({ method: 'GET', url: '/api/v1/auth/me' });
     expect(unauthMe.statusCode).toBe(401);
+    expect(unauthMe.json()).toMatchObject({
+      code: 401,
+      success: false,
+      data: null,
+      path: '/api/v1/auth/me',
+    });
 
     const unauthUsers = await app.inject({ method: 'GET', url: '/api/v1/users' });
     expect(unauthUsers.statusCode).toBe(401);
+    expect(unauthUsers.json()).toMatchObject({ code: 401, success: false, data: null });
 
     const badRegister = await app.inject({
       method: 'POST',
@@ -119,7 +135,10 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
     });
     expect(badRegister.statusCode).toBe(400);
     expect(badRegister.json()).toMatchObject({
-      statusCode: 400,
+      code: 400,
+      success: false,
+      error: 'Bad Request',
+      data: null,
       path: '/api/v1/auth/register',
     });
     expect(badRegister.json<{ timestamp: string }>().timestamp).toBeDefined();
@@ -139,6 +158,7 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       payload: { email: 'ada@example.com', name: 'Ada', password: 'StrongPassword123!' },
     });
     expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json()).toMatchObject({ code: 409, success: false, data: null });
 
     const loggedIn = await app.inject({
       method: 'POST',
@@ -146,7 +166,9 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       payload: { email: 'ADA@example.com', password: 'StrongPassword123!' },
     });
     expect(loggedIn.statusCode).toBe(200);
-    const loginPayload = loggedIn.json<AuthPayload>();
+    const loginBody = loggedIn.json<Envelope<AuthPayload>>();
+    expect(loginBody).toMatchObject({ code: 200, success: true });
+    const loginPayload = loginBody.data;
     expect(loginPayload.user.lastLoginAt).not.toBeNull();
 
     const me = await app.inject({
@@ -156,13 +178,15 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
     });
     expect(me.statusCode).toBe(200);
     expect(me.json()).toMatchObject({
-      id: registered.user.id,
-      email: 'ada@example.com',
-      name: 'Ada Lovelace',
+      code: 200,
+      success: true,
+      data: {
+        id: registered.user.id,
+        email: 'ada@example.com',
+        name: 'Ada Lovelace',
+        lastLoginAt: loginPayload.user.lastLoginAt,
+      },
     });
-    expect(me.json<{ lastLoginAt: string | null }>().lastLoginAt).toBe(
-      loginPayload.user.lastLoginAt,
-    );
 
     // Rotate refresh token once
     const refreshed = await app.inject({
@@ -171,7 +195,7 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       payload: { refreshToken: loginPayload.refreshToken },
     });
     expect(refreshed.statusCode).toBe(200);
-    const nextPair = refreshed.json<{ refreshToken: string; accessToken: string }>();
+    const nextPair = refreshed.json<Envelope<{ refreshToken: string; accessToken: string }>>().data;
     expect(nextPair.refreshToken).not.toBe(loginPayload.refreshToken);
 
     // Reusing the spent refresh token revokes the whole token family
@@ -237,7 +261,7 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       payload: { email: 'grace@example.com', password: 'NewStrongPassword123!' },
     });
     expect(newLogin.statusCode).toBe(200);
-    const latestPair = newLogin.json<AuthPayload>();
+    const latestPair = newLogin.json<Envelope<AuthPayload>>().data;
 
     const logoutAll = await app.inject({
       method: 'POST',
@@ -264,9 +288,14 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
     const asAlice = { authorization: `Bearer ${alice.accessToken}` };
     const asAdmin = { authorization: `Bearer ${adminSeed.accessToken}` };
 
-    expect(
-      (await app.inject({ method: 'GET', url: '/api/v1/users', headers: asAlice })).statusCode,
-    ).toBe(403);
+    const forbiddenList = await app.inject({
+      method: 'GET',
+      url: '/api/v1/users',
+      headers: asAlice,
+    });
+    expect(forbiddenList.statusCode).toBe(403);
+    expect(forbiddenList.json()).toMatchObject({ code: 403, success: false, data: null });
+
     expect(
       (
         await app.inject({
@@ -288,6 +317,11 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       headers: asAlice,
     });
     expect(selfRead.statusCode).toBe(200);
+    expect(selfRead.json()).toMatchObject({
+      code: 200,
+      success: true,
+      data: { id: alice.user.id },
+    });
 
     const selfUpdate = await app.inject({
       method: 'PATCH',
@@ -296,7 +330,11 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       payload: { name: 'Alice Updated' },
     });
     expect(selfUpdate.statusCode).toBe(200);
-    expect(selfUpdate.json()).toMatchObject({ name: 'Alice Updated' });
+    expect(selfUpdate.json()).toMatchObject({
+      code: 200,
+      success: true,
+      data: { name: 'Alice Updated' },
+    });
 
     const escalate = await app.inject({
       method: 'PATCH',
@@ -318,7 +356,7 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       },
     });
     expect(createdByAdmin.statusCode).toBe(201);
-    const charlie = createdByAdmin.json<{ id: string; email: string }>();
+    const charlie = createdByAdmin.json<Envelope<{ id: string; email: string }>>().data;
     expect(charlie.email).toBe('charlie@example.com');
 
     const nowIso = new Date(Date.now() + 60_000).toISOString();
@@ -329,9 +367,15 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
     });
     expect(listed.statusCode).toBe(200);
     expect(listed.json()).toMatchObject({
-      meta: { page: 1, limit: 10, total: 1, totalPages: 1 },
+      code: 200,
+      success: true,
+      data: {
+        meta: { page: 1, limit: 10, total: 1, totalPages: 1 },
+      },
     });
-    expect(listed.json<{ items: Array<{ id: string }> }>().items[0]?.id).toBe(charlie.id);
+    expect(listed.json<Envelope<{ items: Array<{ id: string }> }>>().data.items[0]?.id).toBe(
+      charlie.id,
+    );
 
     const deactivated = await app.inject({
       method: 'PATCH',
@@ -340,7 +384,11 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       payload: { isActive: false },
     });
     expect(deactivated.statusCode).toBe(200);
-    expect(deactivated.json()).toMatchObject({ isActive: false });
+    expect(deactivated.json()).toMatchObject({
+      code: 200,
+      success: true,
+      data: { isActive: false },
+    });
 
     const bobMeAfterDisable = await app.inject({
       method: 'GET',
@@ -369,6 +417,7 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       headers: asAdmin,
     });
     expect(afterDelete.statusCode).toBe(404);
+    expect(afterDelete.json()).toMatchObject({ code: 404, success: false, data: null });
   });
 
   it('rate-limits repeated failed login attempts per account', async () => {
@@ -390,5 +439,6 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       payload: { email, password: 'WrongPassword123!' },
     });
     expect(sixth.statusCode).toBe(429);
+    expect(sixth.json()).toMatchObject({ code: 429, success: false, data: null });
   });
 });

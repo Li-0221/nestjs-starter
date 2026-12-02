@@ -29,8 +29,8 @@ const PG_ERROR_MAP: Record<string, { statusCode: number; error: string; message:
 };
 
 /**
- * Global Fastify-compatible exception filter normalizing HttpExceptions,
- * Drizzle/PostgreSQL constraint errors, and unexpected failures.
+ * Global Fastify-compatible exception filter normalizing all failures into
+ * `{ code, success: false, error, message, data: null, timestamp, path }`.
  */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -42,62 +42,68 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const { httpAdapter } = this.httpAdapterHost;
     const ctx = host.switchToHttp();
     const request = ctx.getRequest<FastifyRequest>();
+    const response = ctx.getResponse();
     const path = httpAdapter.getRequestUrl(request) as string;
     const timestamp = new Date().toISOString();
+
+    const sendError = (
+      statusCode: number,
+      error: string,
+      message: unknown,
+      extra: Record<string, unknown> = {},
+    ) => {
+      httpAdapter.reply(
+        response,
+        {
+          code: statusCode,
+          success: false,
+          error,
+          message,
+          data: null,
+          ...extra,
+          timestamp,
+          path,
+        },
+        statusCode,
+      );
+    };
 
     if (exception instanceof HttpException) {
       const statusCode = exception.getStatus();
       const rawResponse = exception.getResponse();
-      const payload =
-        typeof rawResponse === 'object' && rawResponse !== null
-          ? {
-              statusCode,
-              ...rawResponse,
-              timestamp,
-              path,
-            }
-          : {
-              statusCode,
-              error: exception.name,
-              message: rawResponse,
-              timestamp,
-              path,
-            };
 
-      httpAdapter.reply(ctx.getResponse(), payload, statusCode);
+      if (typeof rawResponse === 'object' && rawResponse !== null) {
+        const {
+          message: resMessage,
+          error: resError,
+          statusCode: _ignoredStatusCode,
+          ...extra
+        } = rawResponse as Record<string, unknown>;
+
+        sendError(
+          statusCode,
+          typeof resError === 'string' ? resError : exception.name,
+          resMessage ?? exception.message,
+          extra,
+        );
+        return;
+      }
+
+      sendError(statusCode, exception.name, rawResponse);
       return;
     }
 
     const pgCode = getPostgresErrorCode(exception);
     if (pgCode && pgCode in PG_ERROR_MAP) {
       const mapped = PG_ERROR_MAP[pgCode];
-      httpAdapter.reply(
-        ctx.getResponse(),
-        {
-          ...mapped,
-          timestamp,
-          path,
-        },
-        mapped.statusCode,
-      );
+      sendError(mapped.statusCode, mapped.error, mapped.message);
       return;
     }
 
-    // Handle Fastify / multipart errors that expose statusCode (e.g., FST_REQ_FILE_TOO_LARGE -> 413)
     const fastifyStatus = extractFastifyStatusCode(exception);
     if (fastifyStatus !== undefined && fastifyStatus >= 400 && fastifyStatus < 500) {
       const errObj = exception as { message?: string; code?: string };
-      httpAdapter.reply(
-        ctx.getResponse(),
-        {
-          statusCode: fastifyStatus,
-          error: errObj.code ?? 'Bad Request',
-          message: errObj.message ?? 'Request rejected',
-          timestamp,
-          path,
-        },
-        fastifyStatus,
-      );
+      sendError(fastifyStatus, errObj.code ?? 'Bad Request', errObj.message ?? 'Request rejected');
       return;
     }
 
@@ -106,17 +112,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       exception instanceof Error ? exception.stack : String(exception),
     );
 
-    httpAdapter.reply(
-      ctx.getResponse(),
-      {
-        statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
-        error: 'Internal Server Error',
-        message: 'Internal server error',
-        timestamp,
-        path,
-      },
-      HttpStatus.INTERNAL_SERVER_ERROR,
-    );
+    sendError(HttpStatus.INTERNAL_SERVER_ERROR, 'Internal Server Error', 'Internal server error');
   }
 }
 

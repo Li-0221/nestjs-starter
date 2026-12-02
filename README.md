@@ -11,7 +11,7 @@ A modern, production-ready NestJS 12 starter template built with **native ESM**,
 - **OpenAPI / Swagger**: `@nestjs/swagger` (natively converting Zod v4 Standard JSON Schemas)
 - **Authentication**: `@nestjs/authentication` (OWASP scrypt `PasswordHasher`, HS256 JWT access tokens, rotating refresh tokens stored in PostgreSQL with reuse/family revocation, `lastLoginAt` tracking)
 - **Authorization**: `@nestjs/authorization` (`@Policy()`, `@Can()`, record-level `AuthorizationService`)
-- **Security & Observability**: Built-in `app.useSecurityHeaders()`, Zod-validated CORS, `@nestjs/throttler` (proxy-aware IP + per-account login throttling), [`HttpLoggingInterceptor`](src/common/interceptors/http-logging.interceptor.ts), [`AllExceptionsFilter`](src/common/filters/all-exceptions.filter.ts), `@nestjs/terminus` health checks
+- **Security & Observability**: Built-in `app.useSecurityHeaders()`, Zod-validated CORS, `@nestjs/throttler` (proxy-aware IP + per-account login throttling), [`HttpLoggingInterceptor`](src/common/interceptors/http-logging.interceptor.ts), [`TransformResponseInterceptor`](src/common/interceptors/transform-response.interceptor.ts), [`AllExceptionsFilter`](src/common/filters/all-exceptions.filter.ts), `@nestjs/terminus` health checks
 - **Testing & Tooling**: Vitest 5 + PGlite (in-process PostgreSQL E2E tests), `oxlint` (`--type-aware`), `prettier`, multi-stage `Dockerfile`, and `compose.yaml`
 
 ## Project Structure
@@ -24,8 +24,10 @@ A modern, production-ready NestJS 12 starter template built with **native ESM**,
 ├── src/
 │   ├── auth/                        # Register, login, refresh rotation, logout, me, password change
 │   ├── common/
-│   │   ├── filters/                 # Global Fastify + PostgreSQL exception filter
-│   │   └── interceptors/            # HTTP request/latency logging interceptor
+│   │   ├── decorators/              # @RawResponse() opt-out for response wrapping
+│   │   ├── filters/                 # Global Fastify + PostgreSQL exception envelope filter
+│   │   ├── interceptors/            # HTTP request logger & unified response envelope
+│   │   └── schemas/                 # OpenAPI response envelope helper
 │   ├── config/                      # Zod-validated environment schema
 │   ├── database/                    # Drizzle schema, DB types, migrator, seed script
 │   ├── health/                      # Terminus liveness & PostgreSQL readiness probes
@@ -93,6 +95,13 @@ docker compose up --build
 | `pnpm db:generate` | Generate Drizzle SQL migrations from `src/database/schema.ts` |
 | `pnpm db:migrate` | Apply pending migrations with `drizzle-kit migrate` |
 | `pnpm db:seed` | Seed an initial admin account (`SEED_ADMIN_*` env overrides supported) |
+
+## API Response Format
+
+All business API endpoints return a unified JSON envelope (while `/health/*` probes stay raw for container orchestration and `204 No Content` responses have no body):
+
+- **Success**: `{ "code": 200, "success": true, "message": "OK", "data": ... }`
+- **Failure**: `{ "code": 400, "success": false, "error": "Bad Request", "message": "...", "data": null, "timestamp": "...", "path": "..." }`
 
 ## API Endpoints
 

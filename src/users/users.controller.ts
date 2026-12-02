@@ -20,6 +20,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { apiResponseSchema } from '../common/schemas/api-response.schema.js';
 import type { User } from './user.js';
 import { UserPolicy } from './user.policy.js';
 import {
@@ -44,7 +45,7 @@ export class UsersController {
   @Get()
   @Can(UserPolicy, 'list')
   @ApiOperation({ summary: 'List users (admin only)' })
-  @ApiOkResponse({ standardSchema: paginatedUsersResponseSchema })
+  @ApiOkResponse({ standardSchema: apiResponseSchema(paginatedUsersResponseSchema) })
   findAll(@Query({ schema: listUsersQuerySchema }) query: ListUsersQuery) {
     return this.usersService.findAll(query);
   }
@@ -52,7 +53,7 @@ export class UsersController {
   @Get(':id')
   @Can.Anyone()
   @ApiOperation({ summary: 'Get user by ID (admin or self)' })
-  @ApiOkResponse({ standardSchema: userResponseSchema })
+  @ApiOkResponse({ standardSchema: apiResponseSchema(userResponseSchema) })
   findOne(@CurrentUser() actor: User, @Param('id', { schema: userIdParamSchema }) id: string) {
     return this.usersService.findOne(actor, id);
   }
@@ -60,7 +61,7 @@ export class UsersController {
   @Post()
   @Can(UserPolicy, 'create')
   @ApiOperation({ summary: 'Create a user (admin only)' })
-  @ApiCreatedResponse({ standardSchema: userResponseSchema })
+  @ApiCreatedResponse({ standardSchema: apiResponseSchema(userResponseSchema) })
   create(@Body({ schema: createUserSchema }) dto: CreateUserDto) {
     return this.usersService.create(dto);
   }
@@ -68,7 +69,7 @@ export class UsersController {
   @Patch(':id')
   @Can.Anyone()
   @ApiOperation({ summary: 'Update a user (admin or self)' })
-  @ApiOkResponse({ standardSchema: userResponseSchema })
+  @ApiOkResponse({ standardSchema: apiResponseSchema(userResponseSchema) })
   update(
     @CurrentUser() actor: User,
     @Param('id', { schema: userIdParamSchema }) id: string,
