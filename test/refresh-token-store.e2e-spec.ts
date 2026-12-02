@@ -6,8 +6,8 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { DrizzleRefreshTokenStore } from '../src/auth/drizzle-refresh-token.store.js';
-import type { Database } from '../src/database/database.types.js';
 import * as schema from '../src/database/schema.js';
+import type { Database } from '../src/database/schema.js';
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 

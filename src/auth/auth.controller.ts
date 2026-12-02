@@ -1,26 +1,20 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
-import { CurrentUser, Public } from '@nestjs/authentication';
-import { Can } from '@nestjs/authorization';
+import { CurrentUser } from '@nestjs/authentication';
 import {
-  ApiBearerAuth,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
-  ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
-import { SkipThrottle, Throttle, hours, minutes } from '@nestjs/throttler';
-import { apiResponseSchema } from '../common/schemas/api-response.schema.js';
+import { Throttle, hours, minutes } from '@nestjs/throttler';
 import type { User } from '../users/user.js';
-import { userResponseSchema } from '../users/users.schemas.js';
+import { Authenticated, PublicRoute, ThrottleByAccount } from './auth.decorators.js';
 import {
-  authResponseSchema,
   changePasswordSchema,
   loginSchema,
   refreshTokenSchema,
   registerSchema,
-  tokenPairResponseSchema,
   type ChangePasswordDto,
   type LoginDto,
   type RefreshTokenDto,
@@ -33,43 +27,36 @@ import { AuthService } from './auth.service.js';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  @Public()
-  @ApiSecurity({})
-  @SkipThrottle({ account: true })
+  @PublicRoute()
   @Throttle({ default: { limit: 10, ttl: hours(1) } })
   @Post('register')
   @ApiOperation({ summary: 'Register a new user account' })
-  @ApiCreatedResponse({ standardSchema: apiResponseSchema(authResponseSchema) })
+  @ApiCreatedResponse({ description: 'Account registered and tokens issued' })
   register(@Body({ schema: registerSchema }) dto: RegisterDto) {
     return this.authService.register(dto);
   }
 
-  @Public()
-  @ApiSecurity({})
+  @PublicRoute()
   @HttpCode(HttpStatus.OK)
-  @Throttle({
-    default: { limit: 30, ttl: minutes(15) },
-    account: { limit: 5, ttl: minutes(15) },
-  })
+  @Throttle({ default: { limit: 30, ttl: minutes(15) } })
+  @ThrottleByAccount(5, minutes(15))
   @Post('login')
   @ApiOperation({ summary: 'Sign in with email and password' })
-  @ApiOkResponse({ standardSchema: apiResponseSchema(authResponseSchema) })
+  @ApiOkResponse({ description: 'Authenticated and tokens issued' })
   login(@Body({ schema: loginSchema }) dto: LoginDto) {
     return this.authService.login(dto);
   }
 
-  @Public()
-  @ApiSecurity({})
+  @PublicRoute()
   @HttpCode(HttpStatus.OK)
   @Post('refresh')
   @ApiOperation({ summary: 'Rotate refresh token and issue a new token pair' })
-  @ApiOkResponse({ standardSchema: apiResponseSchema(tokenPairResponseSchema) })
+  @ApiOkResponse({ description: 'New token pair issued' })
   refresh(@Body({ schema: refreshTokenSchema }) dto: RefreshTokenDto) {
     return this.authService.refresh(dto.refreshToken);
   }
 
-  @Public()
-  @ApiSecurity({})
+  @PublicRoute()
   @HttpCode(HttpStatus.NO_CONTENT)
   @Post('logout')
   @ApiOperation({ summary: 'Revoke a refresh token family (single device logout)' })
@@ -79,18 +66,16 @@ export class AuthController {
   }
 
   @Get('me')
-  @Can.Anyone()
-  @ApiBearerAuth()
+  @Authenticated()
   @ApiOperation({ summary: 'Get the currently authenticated user profile' })
-  @ApiOkResponse({ standardSchema: apiResponseSchema(userResponseSchema) })
+  @ApiOkResponse({ description: 'Current user profile' })
   me(@CurrentUser() user: User) {
     return user;
   }
 
   @Post('logout-all')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Can.Anyone()
-  @ApiBearerAuth()
+  @Authenticated()
   @ApiOperation({ summary: 'Revoke all refresh token families for the current user' })
   @ApiNoContentResponse({ description: 'All sessions revoked' })
   logoutAll(@CurrentUser('id') userId: string) {
@@ -99,8 +84,7 @@ export class AuthController {
 
   @Post('change-password')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Can.Anyone()
-  @ApiBearerAuth()
+  @Authenticated()
   @ApiOperation({ summary: 'Change password and revoke existing refresh tokens' })
   @ApiNoContentResponse({ description: 'Password updated' })
   changePassword(

@@ -1,10 +1,10 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, asc, count, desc, eq, gte, ilike, lte, or, type SQL } from 'drizzle-orm';
-import type { Database } from '../database/database.types.js';
+import { buildPaginatedResult, escapeLike } from '../common/pagination.js';
 import { isUniqueViolation } from '../database/postgres-errors.js';
-import { users } from '../database/schema.js';
-import type { PaginatedUsers, User, UserRole } from './user.js';
+import { type Database, users } from '../database/schema.js';
+import { normalizeEmail, type PaginatedUsers, type User, type UserRole } from './user.js';
 import type { ListUsersQuery } from './users.schemas.js';
 
 const publicUserColumns = {
@@ -81,15 +81,7 @@ export class UsersRepository {
       this.db.select({ total: count() }).from(users).where(where),
     ]);
 
-    return {
-      items,
-      meta: {
-        page: query.page,
-        limit: query.limit,
-        total,
-        totalPages: total === 0 ? 0 : Math.ceil(total / query.limit),
-      },
-    };
+    return buildPaginatedResult(items, query.page, query.limit, total);
   }
 
   async findById(id: string): Promise<User | null> {
@@ -126,9 +118,7 @@ export class UsersRepository {
   }
 
   async update(id: string, input: UpdateUserRecordInput): Promise<User | null> {
-    const values: Partial<typeof users.$inferInsert> = {
-      updatedAt: new Date(),
-    };
+    const values: Partial<typeof users.$inferInsert> = {};
 
     if (input.email !== undefined) {
       values.email = normalizeEmail(input.email);
@@ -163,10 +153,7 @@ export class UsersRepository {
   }
 
   async updatePasswordHash(id: string, passwordHash: string): Promise<void> {
-    await this.db
-      .update(users)
-      .set({ passwordHash, updatedAt: new Date() })
-      .where(eq(users.id, id));
+    await this.db.update(users).set({ passwordHash }).where(eq(users.id, id));
   }
 
   async touchLastLogin(id: string): Promise<Date> {
@@ -186,11 +173,3 @@ const SORT_COLUMNS = {
   lastLoginAt: users.lastLoginAt,
   name: users.name,
 } as const;
-
-export function normalizeEmail(email: string): string {
-  return email.trim().normalize('NFC').toLowerCase();
-}
-
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, '\\$&');
-}

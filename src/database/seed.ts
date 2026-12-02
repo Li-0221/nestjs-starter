@@ -2,8 +2,8 @@ import { PasswordHasher } from '@nestjs/authentication';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+import { normalizeEmail } from '../users/user.js';
 import { users } from './schema.js';
-import { normalizeEmail } from '../users/users.repository.js';
 
 async function seed() {
   const databaseUrl = process.env.DATABASE_URL;
@@ -47,4 +47,4 @@ async function seed() {
   }
 }
 
-void seed();
+await seed();

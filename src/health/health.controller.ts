@@ -1,14 +1,13 @@
 import { Controller, Get } from '@nestjs/common';
-import { Public } from '@nestjs/authentication';
-import { ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { HealthCheck, HealthCheckService } from '@nestjs/terminus';
 import { SkipThrottle } from '@nestjs/throttler';
-import { RawResponse } from '../common/decorators/raw-response.decorator.js';
+import { PublicRoute } from '../auth/auth.decorators.js';
+import { RawResponse } from '../common/interceptors/transform-response.interceptor.js';
 import { DatabaseHealthIndicator } from './database.health.js';
 
 @ApiTags('Health')
-@Public()
-@ApiSecurity({})
+@PublicRoute()
 @SkipThrottle()
 @RawResponse()
 @Controller('health')

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { HealthIndicatorService } from '@nestjs/terminus';
 import { sql } from 'drizzle-orm';
-import type { Database } from '../database/database.types.js';
+import type { Database } from '../database/schema.js';
 
 @Injectable()
 export class DatabaseHealthIndicator {

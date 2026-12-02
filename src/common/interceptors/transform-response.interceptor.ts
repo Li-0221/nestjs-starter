@@ -4,12 +4,17 @@ import {
   HttpStatus,
   Injectable,
   type NestInterceptor,
+  SetMetadata,
   StreamableFile,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { FastifyReply } from 'fastify';
 import { map, type Observable } from 'rxjs';
-import { RAW_RESPONSE_KEY } from '../decorators/raw-response.decorator.js';
+
+export const RAW_RESPONSE_KEY = 'raw_response';
+
+/** Skips global response envelope wrapping on a controller or route handler. */
+export const RawResponse = () => SetMetadata(RAW_RESPONSE_KEY, true);
 
 export interface ApiEnvelope<T> {
   code: number;
@@ -18,7 +23,7 @@ export interface ApiEnvelope<T> {
   data: T;
 }
 
-/** Wraps HTTP JSON responses into `{ code: 200, success: true, message: 'OK', data }`. */
+/** Wraps HTTP JSON responses into `{ code, success: true, message: 'OK', data }`. */
 @Injectable()
 export class TransformResponseInterceptor<T> implements NestInterceptor<T, ApiEnvelope<T> | T> {
   constructor(private readonly reflector: Reflector) {}
@@ -40,11 +45,15 @@ export class TransformResponseInterceptor<T> implements NestInterceptor<T, ApiEn
 
     return next.handle().pipe(
       map((data) => {
-        if (reply.statusCode === HttpStatus.NO_CONTENT || data instanceof StreamableFile) {
+        if (
+          reply.sent ||
+          reply.statusCode === HttpStatus.NO_CONTENT ||
+          data instanceof StreamableFile
+        ) {
           return data;
         }
         return {
-          code: 200,
+          code: reply.statusCode,
           success: true,
           message: 'OK',
           data: data === undefined ? (null as T) : data,

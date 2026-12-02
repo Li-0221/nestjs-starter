@@ -13,23 +13,20 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import {
-  ApiBearerAuth,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { apiResponseSchema } from '../common/schemas/api-response.schema.js';
+import { Authenticated } from '../auth/auth.decorators.js';
 import type { User } from './user.js';
 import { UserPolicy } from './user.policy.js';
 import {
   createUserSchema,
   listUsersQuerySchema,
-  paginatedUsersResponseSchema,
   updateUserSchema,
   userIdParamSchema,
-  userResponseSchema,
   type CreateUserDto,
   type ListUsersQuery,
   type UpdateUserDto,
@@ -37,7 +34,6 @@ import {
 import { UsersService } from './users.service.js';
 
 @ApiTags('Users')
-@ApiBearerAuth()
 @Controller('users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
@@ -45,15 +41,15 @@ export class UsersController {
   @Get()
   @Can(UserPolicy, 'list')
   @ApiOperation({ summary: 'List users (admin only)' })
-  @ApiOkResponse({ standardSchema: apiResponseSchema(paginatedUsersResponseSchema) })
+  @ApiOkResponse({ description: 'Paginated list of users' })
   findAll(@Query({ schema: listUsersQuerySchema }) query: ListUsersQuery) {
     return this.usersService.findAll(query);
   }
 
   @Get(':id')
-  @Can.Anyone()
+  @Authenticated()
   @ApiOperation({ summary: 'Get user by ID (admin or self)' })
-  @ApiOkResponse({ standardSchema: apiResponseSchema(userResponseSchema) })
+  @ApiOkResponse({ description: 'User profile' })
   findOne(@CurrentUser() actor: User, @Param('id', { schema: userIdParamSchema }) id: string) {
     return this.usersService.findOne(actor, id);
   }
@@ -61,15 +57,15 @@ export class UsersController {
   @Post()
   @Can(UserPolicy, 'create')
   @ApiOperation({ summary: 'Create a user (admin only)' })
-  @ApiCreatedResponse({ standardSchema: apiResponseSchema(userResponseSchema) })
+  @ApiCreatedResponse({ description: 'User created' })
   create(@Body({ schema: createUserSchema }) dto: CreateUserDto) {
     return this.usersService.create(dto);
   }
 
   @Patch(':id')
-  @Can.Anyone()
-  @ApiOperation({ summary: 'Update a user (admin or self)' })
-  @ApiOkResponse({ standardSchema: apiResponseSchema(userResponseSchema) })
+  @Authenticated()
+  @ApiOperation({ summary: 'Update a user (admin or self; role/status/password require admin)' })
+  @ApiOkResponse({ description: 'Updated user profile' })
   update(
     @CurrentUser() actor: User,
     @Param('id', { schema: userIdParamSchema }) id: string,
@@ -80,7 +76,7 @@ export class UsersController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Can.Anyone()
+  @Authenticated()
   @ApiOperation({ summary: 'Delete a user (admin only, cannot delete self)' })
   @ApiNoContentResponse({ description: 'User deleted' })
   remove(@CurrentUser() actor: User, @Param('id', { schema: userIdParamSchema }) id: string) {

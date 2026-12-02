@@ -1,4 +1,5 @@
 import { boolean, index, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -13,7 +14,10 @@ export const users = pgTable('users', {
   isActive: boolean('is_active').notNull().default(true),
   lastLoginAt: at('last_login_at'),
   createdAt: at('created_at').notNull().defaultNow(),
-  updatedAt: at('updated_at').notNull().defaultNow(),
+  updatedAt: at('updated_at')
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
 });
 
 export const refreshTokens = pgTable(
@@ -35,6 +39,11 @@ export const refreshTokens = pgTable(
     index('refresh_tokens_family_expires_at_idx').on(table.familyExpiresAt),
   ],
 );
+
+const schema = { userRoleEnum, users, refreshTokens };
+
+export type Database = NodePgDatabase<typeof schema>;
+export type DbExecutor = Database | Parameters<Parameters<Database['transaction']>[0]>[0];
 
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;

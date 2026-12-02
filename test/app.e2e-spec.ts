@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
-import { PasswordHasher } from '@nestjs/authentication';
+import { PasswordHasher, TokenService } from '@nestjs/authentication';
 import { getDrizzleToken } from '@nestjs/drizzle';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
@@ -10,9 +10,8 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
-import type { Database } from '../src/database/database.types.js';
 import * as schema from '../src/database/schema.js';
-import { users } from '../src/database/schema.js';
+import { type Database, users } from '../src/database/schema.js';
 
 interface Envelope<T> {
   code: number;
@@ -78,17 +77,18 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
     });
     expect(res.statusCode).toBe(201);
     const body = res.json<Envelope<AuthPayload>>();
-    expect(body).toMatchObject({ code: 200, success: true, message: 'OK' });
+    expect(body).toMatchObject({ code: 201, success: true, message: 'OK' });
     return body.data;
   }
 
-  it('serves raw health probes with built-in security headers', async () => {
+  it('serves raw health probes with built-in security headers and request id', async () => {
     const live = await app.inject({ method: 'GET', url: '/api/v1/health/live' });
     expect(live.statusCode).toBe(200);
     expect(live.json()).toMatchObject({ status: 'ok' });
     expect(live.headers['x-content-type-options']).toBe('nosniff');
     expect(live.headers['x-frame-options']).toBe('SAMEORIGIN');
     expect(live.headers['x-powered-by']).toBeUndefined();
+    expect(live.headers['x-request-id']).toBeTruthy();
 
     const ready = await app.inject({ method: 'GET', url: '/api/v1/health/ready' });
     expect(ready.statusCode).toBe(200);
@@ -117,12 +117,22 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
   it('wraps unauthenticated and validation failures in unified error envelope', async () => {
     const unauthMe = await app.inject({ method: 'GET', url: '/api/v1/auth/me' });
     expect(unauthMe.statusCode).toBe(401);
+    expect(unauthMe.headers['x-request-id']).toBeTruthy();
     expect(unauthMe.json()).toMatchObject({
       code: 401,
       success: false,
       data: null,
       path: '/api/v1/auth/me',
     });
+
+    const tokenService = app.get(TokenService);
+    const nonUuidToken = await tokenService.issue('not-a-uuid');
+    const badSubMe = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+      headers: { authorization: `Bearer ${nonUuidToken.accessToken}` },
+    });
+    expect(badSubMe.statusCode).toBe(401);
 
     const unauthUsers = await app.inject({ method: 'GET', url: '/api/v1/users' });
     expect(unauthUsers.statusCode).toBe(401);
@@ -344,6 +354,14 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
     });
     expect(escalate.statusCode).toBe(403);
 
+    const selfPasswordBypass = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/users/${alice.user.id}`,
+      headers: asAlice,
+      payload: { password: 'BypassedPassword123!' },
+    });
+    expect(selfPasswordBypass.statusCode).toBe(403);
+
     const createdByAdmin = await app.inject({
       method: 'POST',
       url: '/api/v1/users',
@@ -356,8 +374,40 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       },
     });
     expect(createdByAdmin.statusCode).toBe(201);
+    expect(createdByAdmin.json()).toMatchObject({ code: 201, success: true, message: 'OK' });
     const charlie = createdByAdmin.json<Envelope<{ id: string; email: string }>>().data;
     expect(charlie.email).toBe('charlie@example.com');
+
+    // Admin password reset via PATCH /users/:id revokes target refresh tokens
+    const aliceLogin = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email: 'alice@example.com', password: 'StrongPassword123!' },
+    });
+    expect(aliceLogin.statusCode).toBe(200);
+    const aliceRefresh = aliceLogin.json<Envelope<AuthPayload>>().data.refreshToken;
+
+    const resetByAdmin = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/users/${alice.user.id}`,
+      headers: asAdmin,
+      payload: { password: 'AdminResetPassword123!' },
+    });
+    expect(resetByAdmin.statusCode).toBe(200);
+
+    const aliceRefreshAfterReset = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/refresh',
+      payload: { refreshToken: aliceRefresh },
+    });
+    expect(aliceRefreshAfterReset.statusCode).toBe(401);
+
+    const aliceLoginAfterReset = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email: 'alice@example.com', password: 'AdminResetPassword123!' },
+    });
+    expect(aliceLoginAfterReset.statusCode).toBe(200);
 
     const nowIso = new Date(Date.now() + 60_000).toISOString();
     const listed = await app.inject({
@@ -396,6 +446,13 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
       headers: { authorization: `Bearer ${bob.accessToken}` },
     });
     expect(bobMeAfterDisable.statusCode).toBe(401);
+
+    const nonAdminDelete = await app.inject({
+      method: 'DELETE',
+      url: '/api/v1/users/00000000-0000-4000-8000-000000000099',
+      headers: asAlice,
+    });
+    expect(nonAdminDelete.statusCode).toBe(403);
 
     const selfDelete = await app.inject({
       method: 'DELETE',
@@ -440,5 +497,24 @@ describe('NestJS Fastify Drizzle Starter (e2e)', () => {
     });
     expect(sixth.statusCode).toBe(429);
     expect(sixth.json()).toMatchObject({ code: 429, success: false, data: null });
+  });
+
+  it('does not apply per-account login throttling to other endpoints with email bodies', async () => {
+    const admin = await registerUser('admin-throttle-check@example.com', 'Admin');
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, admin.user.id));
+
+    for (let i = 0; i < 6; i++) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/v1/users',
+        headers: { authorization: `Bearer ${admin.accessToken}` },
+        payload: {
+          email: 'same-target@example.com',
+          name: 'Repeated',
+          password: 'Password123!',
+        },
+      });
+      expect(res.statusCode).toBe(i === 0 ? 201 : 409);
+    }
   });
 });

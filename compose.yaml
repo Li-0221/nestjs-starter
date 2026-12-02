@@ -1,7 +1,6 @@
 services:
   postgres:
     image: postgres:17-alpine
-    container_name: nestjs-starter-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -23,10 +22,10 @@ services:
       start_period: 5s
 
   migrate:
+    image: ${APP_IMAGE:-nestjs-starter:local}
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: nestjs-starter-migrate
     depends_on:
       postgres:
         condition: service_healthy
@@ -36,10 +35,10 @@ services:
     restart: 'no'
 
   api:
+    image: ${APP_IMAGE:-nestjs-starter:local}
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: nestjs-starter-api
     restart: unless-stopped
     depends_on:
       postgres:
@@ -54,7 +53,7 @@ services:
       HOST: 0.0.0.0
       TRUST_PROXY: ${TRUST_PROXY:-true}
       DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-nestjs_starter}
-      JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-please-change-in-production-32bytes}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env or environment (at least 32 characters)}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
       REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-30d}

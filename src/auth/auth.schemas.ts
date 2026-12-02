@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { userResponseSchema } from '../users/users.schemas.js';
 
 export const registerSchema = z.object({
   email: z.email().trim().max(255),
@@ -24,14 +23,3 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().min(8).max(128),
 });
 export type ChangePasswordDto = z.infer<typeof changePasswordSchema>;
-
-export const tokenPairResponseSchema = z.object({
-  accessToken: z.string(),
-  refreshToken: z.string(),
-  expiresIn: z.number().int(),
-  tokenType: z.literal('Bearer'),
-});
-
-export const authResponseSchema = tokenPairResponseSchema.extend({
-  user: userResponseSchema,
-});

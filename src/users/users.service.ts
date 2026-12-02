@@ -53,7 +53,7 @@ export class UsersService {
     const target = await this.findExistingUser(id);
     await this.authorizationService.authorize(UserPolicy, 'update', actor, target);
 
-    if (dto.role !== undefined || dto.isActive !== undefined) {
+    if (dto.role !== undefined || dto.isActive !== undefined || dto.password !== undefined) {
       await this.authorizationService.authorize(UserPolicy, 'manageAdminFields', actor);
     }
 
@@ -71,7 +71,7 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
 
-    if (dto.isActive === false) {
+    if (dto.isActive === false || dto.password !== undefined) {
       await this.tokenService.revokeAll(id);
     }
 
@@ -79,6 +79,7 @@ export class UsersService {
   }
 
   async remove(actor: User, id: string): Promise<void> {
+    await this.authorizationService.authorize(UserPolicy, 'manageAdminFields', actor);
     const target = await this.findExistingUser(id);
     await this.authorizationService.authorize(UserPolicy, 'delete', actor, target);
 

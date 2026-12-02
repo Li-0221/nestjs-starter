@@ -6,8 +6,7 @@ import {
 } from '@nestjs/authentication';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, eq, inArray, isNull, lte, type SQL } from 'drizzle-orm';
-import type { Database } from '../database/database.types.js';
-import { refreshTokens } from '../database/schema.js';
+import { type Database, refreshTokens } from '../database/schema.js';
 
 /** PostgreSQL-backed refresh token store supporting atomic rotation and reuse detection. */
 @Injectable()
@@ -35,11 +34,16 @@ export class DrizzleRefreshTokenStore implements RefreshTokenStore {
   async saveRefreshToken(record: RefreshTokenRecord): Promise<void> {
     await this.db.insert(refreshTokens).values(record);
 
-    // Lock expired rows in deterministic id order to avoid deadlocks with family revocations.
+    // Prune only expired families for the same user to avoid global table lock contention.
     const expired = this.db
       .select({ id: refreshTokens.id })
       .from(refreshTokens)
-      .where(lte(refreshTokens.familyExpiresAt, record.createdAt))
+      .where(
+        and(
+          eq(refreshTokens.userId, record.userId),
+          lte(refreshTokens.familyExpiresAt, record.createdAt),
+        ),
+      )
       .orderBy(refreshTokens.id)
       .for('update');
     await this.db.delete(refreshTokens).where(inArray(refreshTokens.id, expired));

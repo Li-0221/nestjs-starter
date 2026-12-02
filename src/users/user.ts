@@ -1,22 +1,10 @@
-export type UserRole = 'admin' | 'user';
+import type { Paginated } from '../common/pagination.js';
+import type { UserRow } from '../database/schema.js';
 
-export interface User {
-  id: string;
-  email: string;
-  name: string;
-  role: UserRole;
-  isActive: boolean;
-  lastLoginAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
+export type UserRole = UserRow['role'];
+export type User = Omit<UserRow, 'passwordHash'>;
+export type PaginatedUsers = Paginated<User>;
 
-export interface PaginatedUsers {
-  items: User[];
-  meta: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
+export function normalizeEmail(email: string): string {
+  return email.trim().normalize('NFC').toLowerCase();
 }

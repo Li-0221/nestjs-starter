@@ -1,21 +1,22 @@
 import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE, Reflector } from '@nestjs/core';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthorizationModule } from '@nestjs/authorization';
 import { DrizzleModule } from '@nestjs/drizzle';
 import { ThrottlerGuard, ThrottlerModule, minutes, normalizeIp } from '@nestjs/throttler';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { accountEmail } from './auth/account-email.js';
+import { ACCOUNT_THROTTLE_KEY } from './auth/auth.decorators.js';
 import { AuthModule } from './auth/auth.module.js';
-import './auth/auth.types.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
-import { HttpLoggingInterceptor } from './common/interceptors/http-logging.interceptor.js';
 import { TransformResponseInterceptor } from './common/interceptors/transform-response.interceptor.js';
 import { envSchema, type Env } from './config/env.schema.js';
 import * as schema from './database/schema.js';
 import { HealthModule } from './health/health.module.js';
+import { normalizeEmail } from './users/user.js';
 import { UsersModule } from './users/users.module.js';
+
+const reflector = new Reflector();
 
 function getClientIp(req: Record<string, any>): string {
   const proxied = Array.isArray(req.ips) && typeof req.ips[0] === 'string' ? req.ips[0] : undefined;
@@ -23,10 +24,16 @@ function getClientIp(req: Record<string, any>): string {
   return normalizeIp(rawIp);
 }
 
+function accountEmail(req: { body?: { email?: unknown } }): string {
+  const email = req.body?.email;
+  return typeof email === 'string' ? normalizeEmail(email) : '';
+}
+
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      ignoreEnvFile: process.env.NODE_ENV === 'test',
       validationSchema: envSchema,
     }),
     DrizzleModule.forRootAsync({
@@ -64,7 +71,13 @@ function getClientIp(req: Record<string, any>): string {
         name: 'account',
         ttl: minutes(15),
         limit: 5,
-        skipIf: (context) => !accountEmail(context.switchToHttp().getRequest()),
+        skipIf: (context) => {
+          const enabled = reflector.getAllAndOverride<boolean>(ACCOUNT_THROTTLE_KEY, [
+            context.getHandler(),
+            context.getClass(),
+          ]);
+          return !enabled || !accountEmail(context.switchToHttp().getRequest());
+        },
         getTracker: (req) => `${accountEmail(req)}|${getClientIp(req)}`,
       },
     ]),
@@ -75,7 +88,6 @@ function getClientIp(req: Record<string, any>): string {
   providers: [
     { provide: APP_PIPE, useClass: StandardSchemaValidationPipe },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
-    { provide: APP_INTERCEPTOR, useClass: HttpLoggingInterceptor },
     { provide: APP_INTERCEPTOR, useClass: TransformResponseInterceptor },
     ThrottlerGuard,
     { provide: APP_GUARD, useExisting: ThrottlerGuard },

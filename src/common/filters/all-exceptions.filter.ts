@@ -108,7 +108,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     this.logger.error(
-      `Unhandled exception on ${request.method} ${path}`,
+      `[${request.id}] Unhandled exception on ${request.method} ${path}`,
       exception instanceof Error ? exception.stack : String(exception),
     );
 

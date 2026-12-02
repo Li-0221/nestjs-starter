@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { AuthenticationRegistry, JwtBearerProvider, type JwtClaims } from '@nestjs/authentication';
+import { z } from 'zod';
 import type { User } from '../users/user.js';
 import { UsersRepository } from '../users/users.repository.js';
+
+const uuidSchema = z.uuid();
 
 @Injectable()
 export class JwtAuthProvider extends JwtBearerProvider<User> {
@@ -14,7 +17,7 @@ export class JwtAuthProvider extends JwtBearerProvider<User> {
   }
 
   async validate({ sub }: JwtClaims): Promise<User | null> {
-    if (!sub) {
+    if (!sub || !uuidSchema.safeParse(sub).success) {
       return null;
     }
     const user = await this.usersRepository.findById(sub);
